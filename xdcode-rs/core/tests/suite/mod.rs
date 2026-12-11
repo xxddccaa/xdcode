@@ -100,6 +100,7 @@ mod guardian_cached_score;
 #[path = "guardian_checkpoint_migration_tests.rs"]
 mod guardian_checkpoint_migration;
 mod reasoning_replay_metrics;
+mod reasoning_text_replay;
 mod xdcode_apps_protocol;
 mod xdcode_delegate;
 // Uses the same command-approval harness as guardian_review below.

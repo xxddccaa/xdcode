@@ -16,6 +16,9 @@ pub struct ProviderCapabilities {
     pub web_search: bool,
     pub external_web_access: bool,
     pub remote_compaction: RemoteCompactionSupport,
+    /// Whether requests must replay earlier reasoning content that has no
+    /// `reasoning_text` entry. Content with a `reasoning_text` entry is always replayed.
+    pub reasoning_text_replay: bool,
 }
 
 impl Default for ProviderCapabilities {
@@ -26,6 +29,7 @@ impl Default for ProviderCapabilities {
             web_search: true,
             external_web_access: true,
             remote_compaction: RemoteCompactionSupport::Unsupported,
+            reasoning_text_replay: false,
         }
     }
 }
@@ -50,6 +54,9 @@ impl ProviderCapabilities {
             remote_compaction: overrides
                 .remote_compaction
                 .unwrap_or(defaults.remote_compaction),
+            reasoning_text_replay: overrides
+                .reasoning_text_replay
+                .unwrap_or(defaults.reasoning_text_replay),
             ..defaults
         }
     }

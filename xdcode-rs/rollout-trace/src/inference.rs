@@ -355,8 +355,8 @@ impl InferenceTraceAttempt {
     }
 }
 
-/// Serializes Core history or received response items for replay, preserving
-/// readable reasoning that the outbound request serializer can omit.
+/// Serializes Core history or received response items for replay, writing reasoning
+/// content from the item itself instead of relying on the item serializer.
 pub fn serialize_trace_items<S: Serializer>(
     items: &[ResponseItem],
     serializer: S,
@@ -525,7 +525,7 @@ mod tests {
     }
 
     #[test]
-    fn traced_response_item_preserves_reasoning_content_omitted_by_normal_serializer() {
+    fn traced_response_item_preserves_reasoning_content() {
         let item = ResponseItem::Reasoning {
             id: Some(ResponseItemId::with_suffix("rs", "1")),
             summary: vec![ReasoningItemReasoningSummary::SummaryText {
@@ -543,14 +543,15 @@ mod tests {
             serialize_trace_items(std::slice::from_ref(&item), serde_json::value::Serializer)
                 .expect("trace item serializes");
 
-        assert_eq!(normal.get("content"), None);
+        let content = json!([{"type": "text", "text": "raw reasoning"}]);
+        assert_eq!(normal.get("content"), Some(&content));
         assert_eq!(
             traced,
             json!([{
                 "type": "reasoning",
                 "id": "rs_1",
                 "summary": [{"type": "summary_text", "text": "summary"}],
-                "content": [{"type": "text", "text": "raw reasoning"}],
+                "content": content,
                 "encrypted_content": "encoded",
             }]),
         );

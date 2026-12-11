@@ -4263,6 +4263,14 @@ impl Session {
         // Preserve any existing tool-specific override.
         let policy: xdcode_utils_output_truncation::TruncationPolicy =
             model_info.truncation_policy.into();
+        if !turn_context.provider.capabilities().reasoning_text_replay {
+            // Keep the pre-replay rule for providers that treat content without a
+            // `reasoning_text` entry as output-only. Replay-capable providers retain it
+            // so the next request and a later resume can echo it back.
+            for envelope in &mut items {
+                envelope.item.clear_content_without_reasoning_text();
+            }
+        }
         crate::model_search::SearchOwner::checkpoint(
             &self.services.thread_extension_data,
             &mut items,

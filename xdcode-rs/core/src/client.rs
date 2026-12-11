@@ -1336,6 +1336,15 @@ impl ModelClient {
         include_internal: bool,
     ) -> Result<ResponsesApiRequest> {
         let mut input = prompt.get_formatted_input_for_request(model_info);
+        if !self.state.provider.capabilities().reasoning_text_replay {
+            // Content without a `reasoning_text` entry stays output-only unless the
+            // provider's thinking mode needs it echoed back. Strip the request copy so
+            // resumed or cross-provider history cannot leak it to a provider that did
+            // not opt in.
+            for item in &mut input {
+                item.clear_content_without_reasoning_text();
+            }
+        }
         if self.portable_history_only.load(Ordering::Acquire) {
             for item in &mut input {
                 validate_portable_history_item(item).map_err(XdcodeErr::InvalidRequest)?;

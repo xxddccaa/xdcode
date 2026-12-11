@@ -33,3 +33,25 @@ fn capability_overrides_preserve_unspecified_provider_defaults() {
         );
     }
 }
+
+#[test]
+fn reasoning_text_replay_requires_an_explicit_override() {
+    let info = ModelProviderInfo::create_custom_provider(/*base_url*/ None);
+    assert!(
+        !create_model_provider(info.clone(), /*auth_manager*/ None)
+            .capabilities()
+            .reasoning_text_replay
+    );
+
+    let enabled = create_model_provider(
+        ModelProviderInfo {
+            capabilities: Some(ModelProviderCapabilities {
+                reasoning_text_replay: Some(true),
+                ..Default::default()
+            }),
+            ..info
+        },
+        /*auth_manager*/ None,
+    );
+    assert!(enabled.capabilities().reasoning_text_replay);
+}

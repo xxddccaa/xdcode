@@ -3372,6 +3372,10 @@
           "description": "Whether hosted web search may access the live web.",
           "type": "boolean"
         },
+        "reasoning_text_replay": {
+          "description": "Whether request input must carry earlier reasoning content back to the API even when that content has no `reasoning_text` entry. Some thinking-mode providers reject follow-up requests that omit it with `reasoning_text in the thinking mode must be passed back`. Defaults to disabled: content with a `reasoning_text` entry is always replayed, and content without one stays output-only.",
+          "type": "boolean"
+        },
         "remote_compaction": {
           "allOf": [
             {

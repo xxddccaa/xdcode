@@ -19,6 +19,12 @@ pub struct ModelProviderCapabilities {
     pub external_web_access: Option<bool>,
     /// Remote context-compaction protocol; omission preserves provider defaults.
     pub remote_compaction: Option<RemoteCompactionSupport>,
+    /// Whether request input must carry earlier reasoning content back to the API even
+    /// when that content has no `reasoning_text` entry. Some thinking-mode providers
+    /// reject follow-up requests that omit it with `reasoning_text in the thinking mode
+    /// must be passed back`. Defaults to disabled: content with a `reasoning_text` entry
+    /// is always replayed, and content without one stays output-only.
+    pub reasoning_text_replay: Option<bool>,
 }
 
 /// Remote context-compaction protocols supported by a model provider.

@@ -1190,7 +1190,10 @@ pub enum ResponseItem {
         #[ts(optional, as = "Option<ResponseItemId>")]
         id: Option<ResponseItemId>,
         summary: Vec<ReasoningItemReasoningSummary>,
-        #[serde(default, skip_serializing_if = "should_serialize_reasoning_content")]
+        // No skip predicate: `None` must keep serializing as `null`, which is the shape
+        // every content-less reasoning item already sends today. Content that a provider
+        // treats as output-only is stripped to `None` before serialization.
+        #[serde(default)]
         #[ts(optional)]
         content: Option<Vec<ReasoningItemContent>>,
         encrypted_content: Option<String>,
@@ -1494,6 +1497,26 @@ impl ResponseItem {
             | Self::ConfigurationUpdate { .. }
             | Self::CompactionTrigger { .. }
             | Self::Other => {}
+        }
+    }
+
+    /// Drops reasoning content that holds no `reasoning_text` entry.
+    ///
+    /// Most Responses-compatible providers treat such content as output-only, so it
+    /// stays out of requests and persisted history. Content that carries a
+    /// `reasoning_text` entry is always kept, which is what those providers already
+    /// received before replay became configurable. Providers whose thinking mode
+    /// rejects requests that omit the earlier reasoning opt in through provider
+    /// capabilities and skip this.
+    pub fn clear_content_without_reasoning_text(&mut self) {
+        if let Self::Reasoning { content, .. } = self
+            && content.as_ref().is_some_and(|items| {
+                !items
+                    .iter()
+                    .any(|item| matches!(item, ReasoningItemContent::ReasoningText { .. }))
+            })
+        {
+            *content = None;
         }
     }
 
@@ -1897,15 +1920,6 @@ fn render_command_prefix(prefix: &[String]) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     format!("[{tokens}]")
-}
-
-fn should_serialize_reasoning_content(content: &Option<Vec<ReasoningItemContent>>) -> bool {
-    match content {
-        Some(content) => !content
-            .iter()
-            .any(|c| matches!(c, ReasoningItemContent::ReasoningText { .. })),
-        None => false,
-    }
 }
 
 fn local_image_error_placeholder(
@@ -4193,5 +4207,94 @@ mod tests {
             ),
             r#"<image name=[Image #1] path="/tmp/a&"<b>.png">"#
         );
+    }
+
+    fn reasoning_item(content: Option<Vec<ReasoningItemContent>>) -> ResponseItem {
+        ResponseItem::Reasoning {
+            id: None,
+            summary: vec![ReasoningItemReasoningSummary::SummaryText {
+                text: "summary".to_string(),
+            }],
+            content,
+            encrypted_content: None,
+            internal_chat_message_metadata_passthrough: None,
+        }
+    }
+
+    #[test]
+    fn reasoning_text_content_round_trips_through_serialization() -> Result<()> {
+        let item = reasoning_item(Some(vec![ReasoningItemContent::ReasoningText {
+            text: "step by step".to_string(),
+        }]));
+
+        let value = serde_json::to_value(&item)?;
+        assert_eq!(
+            value["content"],
+            serde_json::json!([{"type": "reasoning_text", "text": "step by step"}])
+        );
+        assert_eq!(serde_json::from_value::<ResponseItem>(value)?, item);
+
+        Ok(())
+    }
+
+    #[test]
+    fn reasoning_content_without_reasoning_text_still_serializes() -> Result<()> {
+        // The previous skip predicate dropped content that held no `reasoning_text`
+        // entry, so `text`-typed reasoning never reached the next request.
+        let item = reasoning_item(Some(vec![ReasoningItemContent::Text {
+            text: "plain reasoning".to_string(),
+        }]));
+        assert_eq!(
+            serde_json::to_value(&item)?["content"],
+            serde_json::json!([{"type": "text", "text": "plain reasoning"}])
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn clear_content_without_reasoning_text_keeps_reasoning_text_entries() -> Result<()> {
+        let mut with_reasoning_text = reasoning_item(Some(vec![
+            ReasoningItemContent::Text {
+                text: "plain".to_string(),
+            },
+            ReasoningItemContent::ReasoningText {
+                text: "chain of thought".to_string(),
+            },
+        ]));
+        with_reasoning_text.clear_content_without_reasoning_text();
+        assert_eq!(
+            serde_json::to_value(&with_reasoning_text)?["content"],
+            serde_json::json!([
+                {"type": "text", "text": "plain"},
+                {"type": "reasoning_text", "text": "chain of thought"},
+            ]),
+            "content that carries reasoning_text is always replayed"
+        );
+
+        let mut summary_only = reasoning_item(None);
+        summary_only.clear_content_without_reasoning_text();
+        assert_eq!(
+            serde_json::to_value(&summary_only)?,
+            serde_json::json!({
+                "type": "reasoning",
+                "summary": [{"type": "summary_text", "text": "summary"}],
+                "content": null,
+                "encrypted_content": null,
+            }),
+            "content-less items keep sending `content: null`"
+        );
+
+        let mut plain_text = reasoning_item(Some(vec![ReasoningItemContent::Text {
+            text: "plain".to_string(),
+        }]));
+        plain_text.clear_content_without_reasoning_text();
+        assert_eq!(
+            serde_json::to_value(&plain_text)?["content"],
+            serde_json::Value::Null,
+            "content without a reasoning_text entry stays output-only"
+        );
+
+        Ok(())
     }
 }

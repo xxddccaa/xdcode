@@ -57,6 +57,21 @@ URL 和模型名称只是配置结构示例，不是模型服务可用性声明�
 `reasoning.effort`；填写非空列表表示用户维护，直接信任，不进行发现。`["none"]`
 表示可选择并发送字面字符串 `none`，和服务默认不同。切换模型时只能恢复目标支持的等级。
 
+### 需要回传推理内容的厂家
+
+xdcode 的默认规则：推理项的 `content` 里带 `reasoning_text` 条目时照常回传；只有
+`text` 等其他条目时按“只作为输出”处理，不放进后续请求，也不写入历史。
+如果厂家的 thinking 模式要求把上一轮推理内容原样带回（接口返回 400，提示
+`reasoning_text in the thinking mode must be passed back`），在该提供方下显式开启：
+
+```toml
+[model_providers.ds.capabilities]
+reasoning_text_replay = true
+```
+
+开启后，该提供方的多轮对话、工具调用后的续写以及 `resume` 都会随请求回传推理内容；
+未开启的提供方保持上述默认规则。
+
 ## `/model`、模式和项目记忆
 
 打开 `/model` 会重新读取模型目录及提供方定义，新增条目无需重启就可见。目录支持搜索，

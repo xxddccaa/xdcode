@@ -404,6 +404,21 @@ fn reasoning_removals(response: &Value) -> Option<BTreeMap<ReasoningRemovalReaso
     Some(counts)
 }
 
+/// Fills in a missing or null `summary` on reasoning items before deserialization.
+///
+/// `ResponseItem::Reasoning` requires the field, so an item that omits it or sends
+/// `null` fails to parse and the whole reasoning item would be dropped from history.
+fn fill_missing_reasoning_summary(item: &mut Value) {
+    let Some(object) = item.as_object_mut() else {
+        return;
+    };
+    if object.get("type").and_then(Value::as_str) == Some("reasoning")
+        && object.get("summary").is_none_or(Value::is_null)
+    {
+        object.insert("summary".to_string(), Value::Array(Vec::new()));
+    }
+}
+
 pub fn process_responses_event(
     event: ResponsesStreamEvent,
 ) -> std::result::Result<Option<ResponseEvent>, ResponsesEventError> {
@@ -414,7 +429,8 @@ pub fn process_responses_event(
             }
         }
         "response.output_item.done" => {
-            if let Some(item_val) = event.item {
+            if let Some(mut item_val) = event.item {
+                fill_missing_reasoning_summary(&mut item_val);
                 if let Ok(item) = serde_json::from_value::<ResponseItem>(item_val) {
                     return Ok(Some(ResponseEvent::OutputItemDone(item)));
                 }
@@ -553,7 +569,8 @@ pub fn process_responses_event(
             }
         }
         "response.output_item.added" => {
-            if let Some(item_val) = event.item {
+            if let Some(mut item_val) = event.item {
+                fill_missing_reasoning_summary(&mut item_val);
                 if let Ok(item) = serde_json::from_value::<ResponseItem>(item_val) {
                     return Ok(Some(ResponseEvent::OutputItemAdded(item)));
                 }
@@ -943,6 +960,52 @@ mod tests {
                 total_tokens: 110,
                 xdcode_rollout_budget_units: serde_json::Number::from_f64(2.5),
             }
+        );
+    }
+
+    #[tokio::test]
+    async fn reasoning_item_without_summary_is_kept() {
+        let bare = json!({
+            "type": "reasoning",
+            "id": "rs_bare",
+            "content": [{"type": "reasoning_text", "text": "raw"}],
+        });
+        let null_summary = json!({
+            "type": "reasoning",
+            "id": "rs_null",
+            "summary": null,
+            "content": [{"type": "reasoning_text", "text": "raw"}],
+        });
+        let with_summary = json!({
+            "type": "reasoning",
+            "id": "rs_summary",
+            "summary": [{"type": "summary_text", "text": "brief"}],
+            "content": [{"type": "reasoning_text", "text": "raw"}],
+        });
+        let events = run_sse(vec![
+            json!({"type": "response.output_item.added", "item": bare}),
+            json!({"type": "response.output_item.done", "item": bare}),
+            json!({"type": "response.output_item.done", "item": null_summary}),
+            json!({"type": "response.output_item.done", "item": with_summary}),
+            json!({"type": "response.completed", "response": {"id": "resp1"}}),
+        ])
+        .await;
+
+        // Without the summary fallback the first three events fail to parse and the
+        // reasoning item is dropped from history.
+        for event in &events[..3] {
+            assert_matches!(
+                event,
+                ResponseEvent::OutputItemAdded(ResponseItem::Reasoning { summary, content, .. })
+                    | ResponseEvent::OutputItemDone(ResponseItem::Reasoning { summary, content, .. })
+                if summary.is_empty()
+                    && content.as_ref().is_some_and(|items| items.len() == 1)
+            );
+        }
+        assert_matches!(
+            &events[3],
+            ResponseEvent::OutputItemDone(ResponseItem::Reasoning { summary, .. })
+                if summary.len() == 1
         );
     }
 
